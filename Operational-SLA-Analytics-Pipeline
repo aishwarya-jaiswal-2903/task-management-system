@@ -1,0 +1,52 @@
+import pandas as pd
+import numpy as np
+import sqlite3
+
+# Setup in-memory SQLite database and create operations table
+conn = sqlite3.connect(':memory:')
+cursor = conn.cursor()
+
+cursor.execute('''
+CREATE TABLE operations (
+    ticket_id TEXT,
+    process TEXT,
+    hours_open TEXT,
+    region TEXT
+)
+''')
+
+# Insert sample ticket records (including dirty/missing values for cleaning)
+raw_data = [
+    ('T-101', 'Data Ops', '12', 'IN'),
+    ('T-102', 'Quality Audit', '52', 'US'),
+    ('T-103', 'Data Ops', 'Forty', 'IN'),
+    ('T-104', 'Reporting', 'None', 'UK'),
+    ('T-105', 'Analytics', '36', 'IN')
+]
+
+cursor.executemany('INSERT INTO operations VALUES (?, ?, ?, ?)', raw_data)
+conn.commit()
+
+# Load raw data into pandas dataframe
+df = pd.read_sql_query("SELECT * FROM operations", conn)
+print("Raw Data:")
+print(df)
+
+# Convert hours_open to numeric and replace text errors with NaN
+df['hours_open'] = pd.to_numeric(df['hours_open'], errors='coerce')
+
+# Fill missing values with column mean
+mean_hours = df['hours_open'].mean()
+df['hours_open'] = df['hours_open'].fillna(mean_hours).round(2)
+
+# Flag tickets exceeding the 24-hour SLA limit
+df['SLA_Status'] = np.where(df['hours_open'] > 24, 'Breached', 'Within SLA')
+
+print("\nCleaned Data with SLA Status:")
+print(df)
+
+# Summary count of tickets by region
+print("\nTickets per Region:")
+print(df.groupby('region')['ticket_id'].count())
+
+conn.close()  
